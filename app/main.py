@@ -1,5 +1,5 @@
-
 from fastapi import FastAPI
+from app.routers import products
 
 app = FastAPI(
     title="Business Manager API",
@@ -7,6 +7,7 @@ app = FastAPI(
     version="0.1.0"
 )
 
+app.include_router(products.router)
 
 @app.get("/")
 def home():
@@ -15,9 +16,6 @@ def home():
         "version": "0.1.0"
     }
 
-
 @app.get("/health")
 def health_check():
-    return {
-        "status": "healthy"
-    }
+    return {"status": "healthy"}
