@@ -19,3 +19,4 @@ def create_product(product: dict):
         "message": "Product created successfully",
         "product": product
     }
+
