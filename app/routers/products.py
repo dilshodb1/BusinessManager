@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from app.schemas.product import ProductCreate
 
 router = APIRouter(
     prefix="/products",
@@ -7,16 +8,20 @@ router = APIRouter(
 
 products = []
 
+
 @router.get("/")
 def get_products():
     return products
 
 
 @router.post("/")
-def create_product(product: dict):
-    products.append(product)
+def create_product(product: ProductCreate):
+
+    product_data = product.model_dump()
+
+    products.append(product_data)
+
     return {
         "message": "Product created successfully",
-        "product": product
+        "product": product_data
     }
-
