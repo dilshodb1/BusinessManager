@@ -1,21 +1,13 @@
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+
+from app.database import get_connection, create_tables
+from app.models import ProductCreate
 
 app = FastAPI()
 
-# Mahsulot yaratish va yangilash uchun model
-class ProductCreate(BaseModel):
-    name: str
-    price: float
-    quantity: int
-
-
-# Hozircha mahsulotlar xotirada saqlanadi
-products = []
-
-# Keyingi mahsulot uchun ID
-next_product_id = 1
+# Database jadvalini yaratish
+create_tables()
 
 
 @app.get("/")
@@ -26,60 +18,124 @@ def home():
 # Barcha mahsulotlarni olish
 @app.get("/products")
 def get_products():
-    return products
+    connection = get_connection()
+
+    products = connection.execute(
+        "SELECT * FROM products"
+    ).fetchall()
+
+    connection.close()
+
+    return [dict(product) for product in products]
 
 
 # Yangi mahsulot yaratish
 @app.post("/products")
 def create_product(product: ProductCreate):
-    global next_product_id
+    connection = get_connection()
 
-    new_product = {
-        "id": next_product_id,
-        **product.model_dump()
-    }
+    cursor = connection.execute(
+        """
+        INSERT INTO products (name, price, quantity)
+        VALUES (?, ?, ?)
+        """,
+        (product.name, product.price, product.quantity)
+    )
 
-    products.append(new_product)
-    next_product_id += 1
+    connection.commit()
 
-    return new_product
+    product_id = cursor.lastrowid
+
+    new_product = connection.execute(
+        "SELECT * FROM products WHERE id = ?",
+        (product_id,)
+    ).fetchone()
+
+    connection.close()
+
+    return dict(new_product)
 
 
-# Mahsulotni ID orqali yangilash
+# Mahsulotni ID orqali olish
+@app.get("/products/{product_id}")
+def get_product(product_id: int):
+    connection = get_connection()
+
+    product = connection.execute(
+        "SELECT * FROM products WHERE id = ?",
+        (product_id,)
+    ).fetchone()
+
+    connection.close()
+
+    if product is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Product not found"
+        )
+
+    return dict(product)
+
+
+# Mahsulotni yangilash
 @app.put("/products/{product_id}")
 def update_product(product_id: int, updated_product: ProductCreate):
+    connection = get_connection()
 
-    for index, product in enumerate(products):
-        if product["id"] == product_id:
-
-            products[index] = {
-                "id": product_id,
-                **updated_product.model_dump()
-            }
-
-            return products[index]
-
-    raise HTTPException(
-        status_code=404,
-        detail="Product not found"
+    cursor = connection.execute(
+        """
+        UPDATE products
+        SET name = ?, price = ?, quantity = ?
+        WHERE id = ?
+        """,
+        (
+            updated_product.name,
+            updated_product.price,
+            updated_product.quantity,
+            product_id
+        )
     )
 
+    connection.commit()
 
-# Mahsulotni ID orqali o'chirish
+    if cursor.rowcount == 0:
+        connection.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Product not found"
+        )
+
+    product = connection.execute(
+        "SELECT * FROM products WHERE id = ?",
+        (product_id,)
+    ).fetchone()
+
+    connection.close()
+
+    return dict(product)
+
+
+# Mahsulotni o'chirish
 @app.delete("/products/{product_id}")
 def delete_product(product_id: int):
+    connection = get_connection()
 
-    for index, product in enumerate(products):
-        if product["id"] == product_id:
-
-            deleted_product = products.pop(index)
-
-            return {
-                "message": "Product deleted successfully",
-                "product": deleted_product
-            }
-
-    raise HTTPException(
-        status_code=404,
-        detail="Product not found"
+    cursor = connection.execute(
+        "DELETE FROM products WHERE id = ?",
+        (product_id,)
     )
+
+    connection.commit()
+
+    if cursor.rowcount == 0:
+        connection.close()
+        raise HTTPException(
+            status_code=404,
+            detail="Product not found"
+        )
+
+    connection.close()
+
+    return {
+        "message": "Product deleted successfully"
+    }
