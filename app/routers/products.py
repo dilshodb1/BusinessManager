@@ -1,5 +1,5 @@
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -14,9 +14,65 @@ router = APIRouter(
 
 
 # Barcha mahsulotlarni olish
+# Mahsulotlarni qidirish, filtrlash, sahifalash va saralash
 @router.get("/", response_model=list[ProductResponse])
-def get_products(db: Session = Depends(get_db)):
-    products = db.query(Product).all()
+def get_products(
+    search: str | None = None,
+    min_price: float | None = Query(default=None, ge=0),
+    max_price: float | None = Query(default=None, ge=0),
+    min_quantity: int | None = Query(default=None, ge=0),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=10, ge=1, le=100),
+    sort_by: str = "id",
+    order: str = "asc",
+    db: Session = Depends(get_db)
+):
+    query = db.query(Product)
+
+    # Search
+    if search:
+        query = query.filter(Product.name.ilike(f"%{search}%"))
+
+    # Filtering
+    if min_price is not None:
+        query = query.filter(Product.price >= min_price)
+
+    if max_price is not None:
+        query = query.filter(Product.price <= max_price)
+
+    if min_quantity is not None:
+        query = query.filter(Product.quantity >= min_quantity)
+
+    # Sorting
+    allowed_sort_fields = {
+        "id": Product.id,
+        "name": Product.name,
+        "price": Product.price,
+        "quantity": Product.quantity
+    }
+
+    if sort_by not in allowed_sort_fields:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid sort field"
+        )
+
+    if order not in ["asc", "desc"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Order must be 'asc' or 'desc'"
+        )
+
+    sort_column = allowed_sort_fields[sort_by]
+
+    if order == "desc":
+        query = query.order_by(sort_column.desc())
+    else:
+        query = query.order_by(sort_column.asc())
+
+    # Pagination
+    products = query.offset(skip).limit(limit).all()
+
     return products
 
 
