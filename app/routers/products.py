@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Product
+from app.models import Product, Category
 from app.schemas import ProductCreate, ProductResponse
 
 
@@ -14,13 +14,14 @@ router = APIRouter(
 
 
 # Barcha mahsulotlarni olish
-# Mahsulotlarni qidirish, filtrlash, sahifalash va saralash
+# Search, filtering, pagination va sorting
 @router.get("/", response_model=list[ProductResponse])
 def get_products(
     search: str | None = None,
     min_price: float | None = Query(default=None, ge=0),
     max_price: float | None = Query(default=None, ge=0),
     min_quantity: int | None = Query(default=None, ge=0),
+    category_id: int | None = Query(default=None, ge=1),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=10, ge=1, le=100),
     sort_by: str = "id",
@@ -31,7 +32,9 @@ def get_products(
 
     # Search
     if search:
-        query = query.filter(Product.name.ilike(f"%{search}%"))
+        query = query.filter(
+            Product.name.ilike(f"%{search}%")
+        )
 
     # Filtering
     if min_price is not None:
@@ -42,6 +45,10 @@ def get_products(
 
     if min_quantity is not None:
         query = query.filter(Product.quantity >= min_quantity)
+
+    # Category filtering
+    if category_id is not None:
+        query = query.filter(Product.category_id == category_id)
 
     # Sorting
     allowed_sort_fields = {
@@ -86,10 +93,21 @@ def create_product(
     product: ProductCreate,
     db: Session = Depends(get_db)
 ):
+    # Kategoriya mavjudligini tekshirish
+    if product.category_id is not None:
+        category = db.get(Category, product.category_id)
+
+        if category is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Category not found"
+            )
+
     new_product = Product(
         name=product.name,
         price=product.price,
-        quantity=product.quantity
+        quantity=product.quantity,
+        category_id=product.category_id
     )
 
     db.add(new_product)
@@ -101,7 +119,10 @@ def create_product(
 
 # Bitta mahsulotni ID orqali olish
 @router.get("/{product_id}", response_model=ProductResponse)
-def get_product(product_id: int, db: Session = Depends(get_db)):
+def get_product(
+    product_id: int,
+    db: Session = Depends(get_db)
+):
     product = db.get(Product, product_id)
 
     if product is None:
@@ -128,9 +149,20 @@ def update_product(
             detail="Product not found"
         )
 
+    # Yangi kategoriya mavjudligini tekshirish
+    if updated_product.category_id is not None:
+        category = db.get(Category, updated_product.category_id)
+
+        if category is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Category not found"
+            )
+
     product.name = updated_product.name
     product.price = updated_product.price
     product.quantity = updated_product.quantity
+    product.category_id = updated_product.category_id
 
     db.commit()
     db.refresh(product)
@@ -140,7 +172,10 @@ def update_product(
 
 # Mahsulotni o'chirish
 @router.delete("/{product_id}")
-def delete_product(product_id: int, db: Session = Depends(get_db)):
+def delete_product(
+    product_id: int,
+    db: Session = Depends(get_db)
+):
     product = db.get(Product, product_id)
 
     if product is None:
